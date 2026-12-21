@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prompt Reader — 单文件提示词阅读器</title>
+<style>
+:root{--bg:#111418;--card:#1b2027;--text:#e8ecf1;--muted:#9aa7b4;--accent:#6ea8fe;--border:#2a323d}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text)}
+header{padding:20px;max-width:1100px;margin:auto}h1{margin:0 0 6px;font-size:26px}.sub{color:var(--muted);font-size:14px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}input,select,button,textarea{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:15px}
+input[type=search]{flex:1;min-width:200px}button{cursor:pointer}button:hover{border-color:var(--accent)}
+main{max-width:1100px;margin:auto;padding:0 20px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card h3{margin:0;font-size:17px}.tag{color:var(--accent);font-size:12px}.body{color:var(--muted);font-size:14px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
+.row{display:flex;gap:8px}.row button{flex:1}.fav.on{color:#ffd166;border-color:#ffd166}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:14px;width:min(560px,92vw)}
+dialog textarea{width:100%;min-height:140px}dialog input{width:100%;margin-bottom:10px}
+.empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px}
+</style>
+</head>
+<body>
+<header>
+<h1>Prompt Reader</h1>
+<div class="sub">单文件提示词阅读器：搜索、分类、收藏、一键复制。数据只存在你自己的浏览器里。</div>
+<div class="bar">
+<input type="search" id="q" placeholder="搜索提示词…">
+<select id="cat"><option value="">全部分类</option></select>
+<button id="favOnly">只看收藏</button>
+<button id="add">＋ 新增</button>
+<button id="imp">导入 JSON</button>
+<button id="exp">导出 JSON</button>
+<input type="file" id="file" accept=".json,.txt" hidden>
+</div>
+</header>
+<main id="list"></main>
+<dialog id="dlg">
+<h3>新增提示词</h3>
+<input id="t" placeholder="标题">
+<input id="c" placeholder="分类（可选）">
+<textarea id="b" placeholder="提示词内容"></textarea>
+<div class="row"><button id="save">保存</button><button id="cancel">取消</button></div>
+</dialog>
+<script>
+const KEY='prompt-reader-data-v1';
+const seed=[
+{title:'电影感人像',cat:'图片',body:'Photorealistic cinematic portrait, soft window light, shallow depth of field, detailed skin texture, 85mm lens, muted film tones.'},
+{title:'产品摄影',cat:'图片',body:'Studio product photography on a clean background, soft shadows, sharp details, commercial lighting, centered composition.'},
+{title:'短视频分镜',cat:'视频',body:'9:16 vertical video, 5 shots, handheld smartphone feel, beat cuts, consistent character and outfit across every shot.'},
+{title:'代码审查',cat:'文字',body:'Review this code for bugs, security issues and performance problems. List findings by severity with file and line references.'},
+{title:'文章润色',cat:'文字',body:'Rewrite the following text to be clearer and more natural. Keep the meaning, remove filler, keep the original tone.'}
+];
+let data=JSON.parse(localStorage.getItem(KEY)||'null')||seed.map((s,i)=>({...s,id:Date.now()+i,fav:false}));
+let favOnly=false;
+const $=id=>document.getElementById(id);
+function persist(){localStorage.setItem(KEY,JSON.stringify(data))}
+function cats(){const s=[...new Set(data.map(d=>d.cat).filter(Boolean))];$('cat').innerHTML='<option value="">全部分类</option>'+s.map(c=>`<option>${c}</option>`).join('')}
+function render(){
+ cats();
+ const q=$('q').value.trim().toLowerCase(),c=$('cat').value;
+ const rows=data.filter(d=>(!c||d.cat===c)&&(!favOnly||d.fav)&&(!q||(d.title+d.body+d.cat).toLowerCase().includes(q)));
+ $('list').innerHTML=rows.length?rows.map(d=>`<div class="card"><div class="tag">${d.cat||'未分类'}</div><h3>${d.title}</h3><div class="body">${d.body.replace(/</g,'&lt;')}</div><div class="row"><button onclick="copyP(${d.id})">复制</button><button class="fav ${d.fav?'on':''}" onclick="toggleFav(${d.id})">${d.fav?'★ 已收藏':'☆ 收藏'}</button><button onclick="delP(${d.id})">删除</button></div></div>`).join(''):'<div class="empty">没有符合的提示词</div>';
+}
+window.copyP=id=>{const d=data.find(x=>x.id===id);navigator.clipboard.writeText(d.body).then(()=>alert('已复制：'+d.title))};
+window.toggleFav=id=>{const d=data.find(x=>x.id===id);d.fav=!d.fav;persist();render()};
+window.delP=id=>{if(confirm('删除这条提示词？')){data=data.filter(x=>x.id!==id);persist();render()}};
+$('q').oninput=render;$('cat').onchange=render;
+$('favOnly').onclick=()=>{favOnly=!favOnly;$('favOnly').textContent=favOnly?'看全部':'只看收藏';render()};
+$('add').onclick=()=>$('dlg').showModal();
+$('cancel').onclick=()=>$('dlg').close();
+$('save').onclick=()=>{const t=$('t').value.trim(),b=$('b').value.trim();if(!t||!b)return alert('标题和内容都要填');data.unshift({id:Date.now(),title:t,cat:$('c').value.trim(),body:b,fav:false});persist();$('dlg').close();render()};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(txt=>{try{const arr=JSON.parse(txt);const items=Array.isArray(arr)?arr:arr.prompts;if(!Array.isArray(items))throw 0;items.forEach((it,i)=>data.unshift({id:Date.now()+i,title:it.title||it.name||'未命名',cat:it.cat||it.category||'',body:it.body||it.prompt||it.content||'',fav:false}));persist();render();alert('导入完成')}catch(_){alert('导入失败：需要 JSON 数组，每项含 title 和 body/prompt')}})};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='prompts.json';a.click()};
+persist();render();
+</script>
+</body>
+</html>
